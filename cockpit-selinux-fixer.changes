@@ -1,5 +1,12 @@
 -------------------------------------------------------------------
-Fri Nov  6 20:30:00 UTC 2026 - Neal Haas <neal.haas@gmail.com>
+Wed Dec 16 06:00:41 UTC 2026 - Gumshoe.Tech <gumshoetech@proton.me>
+
+- Update to version 0.1.1
+  * Don't fail when systemctl is missing (build chroots and
+    containers); the self-test now passes during the package build
+
+-------------------------------------------------------------------
+Fri Nov  6 20:30:00 UTC 2026 - Gumshoe.Tech <gumshoetech@proton.me>
 
 - Initial package, version 0.1.0
   * Cockpit page and selinux-fixer CLI that read SELinux denials

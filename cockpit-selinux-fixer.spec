@@ -1,7 +1,7 @@
 #
 # spec file for package cockpit-selinux-fixer
 #
-# Copyright (c) 2026 Neal Haas
+# Copyright (c) 2026 Gumshoe.Tech
 #
 # All modifications and additions to the file contributed by third parties
 # remain the property of their copyright owners, unless otherwise agreed
@@ -12,7 +12,7 @@
 #
 
 Name:           cockpit-selinux-fixer
-Version:        0.1.0
+Version:        0.1.1
 Release:        0
 Summary:        Cockpit page that finds and fixes SELinux denials
 License:        GPL-3.0-or-later

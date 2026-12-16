@@ -202,8 +202,11 @@ def selinux_status():
     tools = {t: which(t) for t in TOOLS}
     missing = sorted({TOOLS[t] for t in ESSENTIAL if not tools[t]} |
                      ({"audit"} if not tools["ausearch"] else set()))
-    auditd = subprocess.run(["systemctl", "is-active", "--quiet", "auditd"], stdin=subprocess.DEVNULL,
-                            capture_output=True).returncode == 0
+    try:
+        auditd = subprocess.run(["systemctl", "is-active", "--quiet", "auditd"], stdin=subprocess.DEVNULL,
+                                capture_output=True).returncode == 0
+    except OSError:  # no systemctl, e.g. in a build chroot or container
+        auditd = False
     others = [x for x in lsm if x in ("apparmor", "smack", "tomoyo")]
     osr = {}
     for line in (read_text("/etc/os-release", "") or "").splitlines():

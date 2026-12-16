@@ -1,5 +1,5 @@
 NAME      = cockpit-selinux-fixer
-VERSION  ?= 0.1.0
+VERSION  ?= 0.1.1
 PREFIX   ?= /usr
 DESTDIR  ?=
 PKGDIR    = $(PREFIX)/share/cockpit/selinux-fixer
