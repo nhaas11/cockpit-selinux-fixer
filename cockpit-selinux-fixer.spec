@@ -18,6 +18,7 @@ Summary:        Cockpit page that finds and fixes SELinux denials
 License:        GPL-3.0-or-later
 URL:            https://github.com/nhaas11/cockpit-selinux-fixer
 Source0:        %{url}/releases/download/v%{version}/%{name}-%{version}.tar.gz
+BuildRequires:  cockpit-bridge
 BuildRequires:  make
 BuildRequires:  python3
 Requires:       checkpolicy

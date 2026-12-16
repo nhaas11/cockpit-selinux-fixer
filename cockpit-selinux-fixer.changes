@@ -2,6 +2,7 @@
 Wed Dec 16 06:00:41 UTC 2026 - Gumshoe.Tech <gumshoetech@proton.me>
 
 - Update to version 0.1.1
+  * Package: own /usr/share/cockpit via cockpit-bridge at build time
   * Don't fail when systemctl is missing (build chroots and
     containers); the self-test now passes during the package build
 
