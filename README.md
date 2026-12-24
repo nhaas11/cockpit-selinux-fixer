@@ -115,6 +115,14 @@ and handles it:
   `container_file_t`** fix, never a policy module that would let every
   container read your home directory. The home directory itself and hidden
   folders such as `~/.ssh` are never relabeled.
+- **Containers sharing a volume:** Podman gives each container its own pair of
+  SELinux categories (such as `s0:c614,c636`), and files carry the pair of the
+  container that made them, so a second container is refused. No label,
+  boolean or module can change this, so nothing is applied; instead the page
+  names the containers involved (by looking for processes with each pair) and
+  shows the setting that gives them one shared pair, for Compose
+  (`security_opt: ["label=level:s0:c…,c…"]`), Quadlet (`SecurityLabelLevel=`)
+  and `podman run`, plus the `chcon -R -l` command for files made before.
 - If `/etc/selinux/config` says enforcing but the kernel was started with
   `security=` set to something else, the page explains how to turn SELinux on.
 
@@ -180,6 +188,12 @@ Tested on Tumbleweed and on Leap 16.1 (SELinux enforcing, targeted policy) with 
 | `ProxyPass` to another web server | `setsebool -P httpd_can_network_connect 1` | 503 → proxied |
 
 Undoing each fix brought the denial back.
+
+On Tumbleweed Slowroll: a Compose app whose backend (uvicorn) couldn't read clips
+made by its worker in a shared volume (`s0:c718,c789` against `s0:c614,c636`). The
+page named the containers and suggested one shared level; with
+`label=level:s0:c100,c200` on the services and the volume restamped with
+`chcon -R -l`, the backend reads the clips.
 
 On Kalpa and Leap 16.1: `podman run -v ~/sharetest:/x alpine cat /x/file.txt` → *Permission
 denied*. Suggested fix: `semanage fcontext -a -t container_file_t

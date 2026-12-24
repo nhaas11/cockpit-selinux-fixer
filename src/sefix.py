@@ -36,6 +36,7 @@ import datetime
 import hashlib
 import json
 import os
+import pwd
 import re
 import shutil
 import subprocess
@@ -139,6 +140,27 @@ def unhex(v, key=None):
 def ctx_type(ctx):
     parts = (ctx or "").split(":")
     return parts[2] if len(parts) >= 3 else ctx or ""
+
+
+def ctx_level(ctx):
+    """The MLS/MCS part of a context, such as "s0:c614,c636", or "" when it has none."""
+    parts = (ctx or "").split(":")
+    return ":".join(parts[3:]) if len(parts) > 3 else ""
+
+
+def level_categories(level):
+    """The categories of a level as a set of numbers; for a range ("s0-s0:c0.c1023") those of its high end."""
+    high = level.split("-")[-1]
+    if ":" not in high:
+        return set()
+    cats = set()
+    for part in high.split(":", 1)[1].split(","):
+        m = re.fullmatch(r"c(\d+)(?:\.c(\d+))?", part.strip())
+        if m:
+            lo = int(m.group(1))
+            hi = int(m.group(2)) if m.group(2) else lo
+            cats.update(range(lo, hi + 1))
+    return cats
 
 
 def emit(obj):
@@ -707,6 +729,100 @@ def fcontext_fix(g):
     return None
 
 
+# Container process types that Podman gives a private category pair, and the file types of their data.
+# A file made by one container carries that container's pair, so another container can't read it.
+CONTAINER_DOMAINS = {"container_t", "container_init_t", "container_kvm_t", "container_engine_t"}
+CONTAINER_FILE_TYPES = {"container_file_t", "container_ro_file_t"}
+
+
+def mcs_mismatch(g):
+    """Whether a denial is between two containers that differ only in their category pairs."""
+    if g["kind"] != "avc" or g["source_type"] not in CONTAINER_DOMAINS or \
+            g["target_type"] not in CONTAINER_FILE_TYPES:
+        return False
+    scats = level_categories(ctx_level(g["scontext"]))
+    tcats = level_categories(ctx_level(g["tcontext"]))
+    return bool(tcats) and not tcats <= scats
+
+
+def _container_name(uid, cid):
+    """The name Podman knows a container by, asking as the user that runs it; "" when it can't tell."""
+    argv = ["podman", "ps", "-a", "--no-trunc", "--filter", f"id={cid}", "--format", "{{.Names}}"]
+    try:
+        if os.geteuid() == 0 and uid != 0:
+            # Rootless containers are known only to the user that runs them
+            user = pwd.getpwuid(uid).pw_name
+            argv = ["runuser", "-u", user, "--", "env", f"XDG_RUNTIME_DIR=/run/user/{uid}"] + argv
+        elif os.geteuid() != uid:
+            return ""
+        p = run(argv, timeout=15)
+        return p.stdout.strip().splitlines()[0] if p.returncode == 0 and p.stdout.strip() else ""
+    except (OSError, RuntimeError, KeyError, IndexError):
+        return ""
+
+
+def containers_with_level(level):
+    """The running containers whose processes have this exact level: their id, name, user and programs."""
+    found = {}
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        ctx = (read_text(f"/proc/{pid}/attr/current", "") or "").strip("\x00\n ")
+        if ctx_level(ctx) != level:
+            continue
+        cgroup = read_text(f"/proc/{pid}/cgroup", "") or ""
+        m = re.search(r"libpod-(?:conmon-)?([0-9a-f]{64})\.scope", cgroup)
+        if not m:
+            continue
+        cid = m.group(1)
+        try:
+            uid = os.stat(f"/proc/{pid}").st_uid
+        except OSError:
+            continue
+        c = found.setdefault(cid, {"id": cid[:12], "uid": uid, "user": "", "name": "", "programs": []})
+        comm = (read_text(f"/proc/{pid}/comm", "") or "").strip()
+        if comm and comm not in c["programs"] and len(c["programs"]) < 5:
+            c["programs"].append(comm)
+    for cid, c in found.items():
+        try:
+            c["user"] = pwd.getpwuid(c["uid"]).pw_name
+        except KeyError:
+            c["user"] = str(c["uid"])
+        c["name"] = _container_name(c["uid"], cid)
+    return sorted(found.values(), key=lambda c: c["name"] or c["id"])
+
+
+def suggested_level(g):
+    """A fixed category pair for the containers to share, the same every time for this issue."""
+    n = int(g["id"], 16)
+    a = n % 1024
+    b = (n // 1024) % 1023
+    b = b + 1 if b >= a else b
+    lo, hi = sorted((a, b))
+    return f"s0:c{lo},c{hi}"
+
+
+def mcs_details(g, look):
+    source_level = ctx_level(g["scontext"])
+    target_level = ctx_level(g["tcontext"])
+    dirs = []
+    for p in g["paths"]:
+        # The whole volume, as its other folders were made the same way
+        m = re.match(r"^(.*/volumes/[^/]+/_data)(/|$)", p)
+        d = m.group(1) if m else (p if os.path.isdir(p) else os.path.dirname(p))
+        if d and d not in dirs:
+            dirs.append(d)
+    return {
+        "source_level": source_level,
+        "target_level": target_level,
+        "suggested_level": suggested_level(g),
+        "folders": dirs[:5],
+        # The container that is denied, and the one whose files these are (if it still runs)
+        "source_containers": containers_with_level(source_level) if look else [],
+        "target_containers": containers_with_level(target_level) if look else [],
+    }
+
+
 def module_name(g):
     base = re.sub(r"[^a-z0-9]+", "_", g["source_type"].lower()).strip("_")
     base = re.sub(r"_t$", "", base)[:30] or "local"
@@ -767,6 +883,11 @@ def analyse(g, state, deep=True):
         text = audit2why(g["lines"])
         why, bools = classify_why(text)
         g["why"], g["why_text"] = why, text
+        # Two containers with different category pairs: no label, switch or module can change this
+        if mcs_mismatch(g):
+            g["why"] = "mcs_containers"
+            # Pairs are given out again when containers start, so look for them only for denials since boot
+            g["mcs"] = mcs_details(g, look=g["last"] >= boot_time())
         if bools and pf:
             bools = []  # e.g. "httpd_enable_ftp_server" for a web server port: the label is better
         if bools:
@@ -796,7 +917,7 @@ def analyse(g, state, deep=True):
             })
         # 4. local module, last resort
         # (not when a label is the real cause: a module would just paper over it)
-        if not (rel or fc or pf) and g["target_type"] not in UNLABELED_TYPES and why in ("te", "unknown"):
+        if not (rel or fc or pf) and g["target_type"] not in UNLABELED_TYPES and g["why"] in ("te", "unknown"):
             name = module_name(g)
             te = module_preview(g, name)
             if te:
@@ -1063,6 +1184,20 @@ def print_issue(g, n=None):
         print(f"     fix: {fx['title']}")
         for c in fx["commands"]:
             print(f"          # {c}")
+    m = g.get("mcs")
+    if m:
+        print(f"     cause: containers with different SELinux categories share files: the program has "
+              f"{m['source_level']}, the file {m['target_level']}")
+        for label, cs in (("denied", m["source_containers"]), ("file from", m["target_containers"])):
+            for c in cs:
+                print(f"     {label}: {c['name'] or 'container ' + c['id']} (user {c['user']}, {', '.join(c['programs'])})")
+        lvl = m["suggested_level"]
+        print(f"     fix: give every container that shares the files the same level, such as {lvl}:")
+        print(f"          compose:  security_opt: [\"label=level:{lvl}\"]")
+        print(f"          Quadlet:  SecurityLabelLevel={lvl}")
+        print(f"          podman:   --security-opt label=level:{lvl}")
+        for d in m["folders"] or ["<the shared volume's folder>"]:
+            print(f"          then:     chcon -R -l {lvl} {d}")
 
 
 def cli_list(args):

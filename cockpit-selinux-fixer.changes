@@ -1,4 +1,14 @@
 -------------------------------------------------------------------
+Thu Dec 24 01:30:00 UTC 2026 - Gumshoe.Tech <gumshoetech@proton.me>
+
+- Update to version 0.1.2
+  * Explain denials between containers that share a volume but
+    have different SELinux category pairs: name the containers and
+    show the shared level setting for Compose, Quadlet and podman
+    run, instead of offering nothing (or a module that can't help)
+  * Name rootless containers too when not running as root
+
+-------------------------------------------------------------------
 Wed Dec 16 06:00:41 UTC 2026 - Gumshoe.Tech <gumshoetech@proton.me>
 
 - Update to version 0.1.1

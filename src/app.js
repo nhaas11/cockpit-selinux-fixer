@@ -133,6 +133,37 @@ const WHY_TEXT = {
         "fix; if it comes back after every boot and something doesn't work, report it as a bug.",
 };
 
+// Containers that share files but have different SELinux category pairs: explain and show the setting to change
+function mcsHelp(i) {
+    const m = i.mcs || {};
+    const lvl = m.suggested_level || "s0:c100,c200";
+    const who = cs => (cs || []).map(c =>
+        `<li><strong>${esc(c.name || "container " + c.id)}</strong> <span class="muted">(user ${esc(c.user)}` +
+        `${c.programs.length ? ", " + esc(c.programs.join(", ")) : ""})</span></li>`).join("");
+    const denied = who(m.source_containers), owner = who(m.target_containers);
+    const folders = (m.folders && m.folders.length ? m.folders : ["<the shared volume's folder>"])
+        .map(d => `chcon -R -l ${lvl} ${d}`).join("\n");
+    return `<h3>Containers that share files</h3>
+        <p>The program runs in a container with the SELinux categories <code>${esc(m.source_level)}</code>,
+        but the file was made by a container with <code>${esc(m.target_level)}</code>. Podman gives every
+        container its own pair of categories, so containers can't read each other's files. When several
+        containers share a volume, each one's files carry its own pair, and the others are refused.
+        No label fix, switch or policy module can change this, so there is nothing to apply here.</p>
+        ${denied ? `<p>Container that was refused:</p><ul class="mcs-list">${denied}</ul>` : ""}
+        ${owner ? `<p>Container whose files these are:</p><ul class="mcs-list">${owner}</ul>` : ""}
+        <p><strong>Fix:</strong> give every container that shares the files the same level, then restart them
+        and restamp the files they already made. Any pair works as long as the containers share it, for example
+        <code>${esc(lvl)}</code>.</p>
+        <p class="muted small">Compose (in each service, or in a <code>docker-compose.override.yml</code>):</p>
+        <pre class="log">security_opt:\n  - "label=level:${esc(lvl)}"</pre>
+        <p class="muted small">Quadlet (in the <code>[Container]</code> section of each <code>.container</code> file):</p>
+        <pre class="log">SecurityLabelLevel=${esc(lvl)}</pre>
+        <p class="muted small"><code>podman run</code>:</p>
+        <pre class="log">--security-opt label=level:${esc(lvl)}</pre>
+        <p class="muted small">Then, as the user that owns the containers, for the files made before:</p>
+        <pre class="log">${esc(folders)}</pre>`;
+}
+
 // Where openSUSE wants SELinux bugs filed, by distribution (bugzilla.opensuse.org products)
 function bugzilla(st) {
     const id = (st && st.os_id) || "", ver = (st && st.os_version) || "";
@@ -523,6 +554,8 @@ function showStep() {
                 </span>
             </label>`).join("") + `</div>
             <div id="fix-detail"></div>`;
+    } else if (i.why === "mcs_containers") {
+        html += mcsHelp(i);
     } else {
         html += `<h3>${i.why === "label_ok_now" ? "Nothing to fix" : "No automatic fix"}</h3><p>${WHY_TEXT[i.why] ||
             "SELinux Fixer couldn't find a safe fix for this denial."}</p>`;

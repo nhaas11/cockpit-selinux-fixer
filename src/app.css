@@ -197,3 +197,4 @@ pre.log {
 .report { margin: .6rem 0 .3rem; }
 .report-log summary { cursor: pointer; color: var(--accent); width: max-content; }
 .report-log pre.log { margin-top: .4rem; }
+.mcs-list { margin: .25rem 0 .75rem 1.25rem; padding: 0; }
